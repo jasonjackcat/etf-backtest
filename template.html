@@ -1176,9 +1176,10 @@ const S_PRESETS = [
   { id: 'fin', name: '金融', codes: ['2891', '2881', '2882', '2887', '2884', '2883', '2886', '2890', '2880', '5880'] },
 ];
 // 選股總覽（daytrade_lab 每晚更新後上傳）的明天預估 10 天／20 天前 10 名，讀到就加到選單
-const SWING_PICKS = 'https://jasonjackcat.github.io/swing/picks.json';
+// 波段選股明天名單：不公開，只有會員登入後從 Firestore shared/swing_tomorrow 讀（選股總覽每晚上傳）
 function sLoadSwingPicks() {
-  fetch(SWING_PICKS, { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(j => {
+  try { if (!FB || !FB.auth.currentUser) return; } catch (e) { return; }   // 網頁剛載入時 FB 可能還沒宣告；登入後會再呼叫一次
+  FB.F.getDoc(FB.F.doc(FB.db, 'shared', 'swing_tomorrow')).then(s => s.exists() ? s.data() : null).then(j => {
     if (!j || !Array.isArray(j.lists)) return;
     const d = String(j.date || '').slice(5).replace('-', '/');
     j.lists.forEach(l => {
@@ -1190,6 +1191,11 @@ function sLoadSwingPicks() {
       $('sPreset').insertAdjacentHTML('beforeend', `<option value="${id}">${l.hold} 天波段選股（${d} 名單）</option>`);
     });
   }).catch(() => {});
+}
+function sDropSwingPicks() {   // 登出：拿掉會員才有的波段選股清單
+  if (sView.startsWith('swing')) sSetView('mine');
+  for (let i = S_PRESETS.length - 1; i >= 0; i--) if (S_PRESETS[i].id.startsWith('swing')) S_PRESETS.splice(i, 1);
+  document.querySelectorAll('#sPreset option[value^="swing"]').forEach(o => o.remove());
 }
 let sView = 'mine', sMineSaved = null;
 const sMineCodes = () => sView === 'mine' ? sWatch : (sMineSaved || []);
@@ -1981,7 +1987,7 @@ async function fbUser(u) {
   await accReady;
   ACC.fbUser = u || null; ACC.fbDenied = false; ACC.fbRef = null; ACC.fbErr = '';
   ordWatch(u);
-  if (!u) { ACC.mode = 'local'; ACC.data = lsGet(); accApplyLoaded(); fbBadge(); return; }
+  if (!u) { ACC.mode = 'local'; ACC.data = lsGet(); accApplyLoaded(); fbBadge(); sDropSwingPicks(); return; }
   ACC.fbState = 'loading'; fbBadge();   // 先顯示已登入，再讀雲端設定
   const ref = FB.F.doc(FB.db, 'users', u.uid);
   try {
@@ -1998,6 +2004,7 @@ async function fbUser(u) {
     console.warn('讀取雲端設定失敗：', ACC.fbErr, e);
   }
   ACC.fbState = 'done';
+  sLoadSwingPicks();   // 會員才讀得到波段選股明天名單
   accApplyLoaded(); fbBadge();
 }
 function fbMsg(t) { $('lgMsg').textContent = t; }
